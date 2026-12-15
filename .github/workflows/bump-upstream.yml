@@ -25,9 +25,12 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           ref: gravity
+          fetch-depth: 0
 
       - name: Resolve upstream
         id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           ref="$(git ls-remote https://github.com/ublue-os/aurora.git refs/heads/main | cut -f1)"
@@ -37,40 +40,40 @@ jobs:
           jq -e '[.manifests[].platform.architecture] | index("arm64")' <<<"${manifest}" >/dev/null
           brew="sha256:$(printf '%s' "${manifest}" | sha256sum | cut -d' ' -f1)"
           skopeo inspect --raw "docker://ghcr.io/ublue-os/brew@${brew}" >/dev/null
+
+          # An open PR may carry patch refreshes: keep its branch and only move the pin.
+          # Otherwise start over from gravity.
+          pr="$(gh pr list --head upstream-bump --base gravity --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${pr}" ]]; then
+            git checkout -q -B upstream-bump origin/upstream-bump
+          else
+            git checkout -q -B upstream-bump
+          fi
           printf 'UPSTREAM_REF=%s\nBREW_DIGEST=%s\n' "${ref}" "${brew}" > upstream.env
+          echo "pr=${pr}" >> "$GITHUB_OUTPUT"
+          echo "short=${ref:0:8}" >> "$GITHUB_OUTPUT"
           if git diff --quiet -- upstream.env; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "short=${ref:0:8}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Push branch, open PR, start build
+      - name: Push branch, start build, open PR
         if: steps.resolve.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SHORT: ${{ steps.resolve.outputs.short }}
+          PR: ${{ steps.resolve.outputs.pr }}
         run: |
           set -euo pipefail
-          # keep patch refreshes somebody pushed to the branch: only move the pin
-          if git fetch origin upstream-bump 2>/dev/null && ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
-            cp upstream.env "${RUNNER_TEMP}/upstream.env"
-            git checkout -q -B upstream-bump FETCH_HEAD
-            cp "${RUNNER_TEMP}/upstream.env" upstream.env
-          else
-            git checkout -q -B upstream-bump
-          fi
-          if git diff --quiet -- upstream.env; then
-            echo "upstream-bump is already at ${SHORT}"
-            exit 0
-          fi
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -q -m "chore: bump upstream Aurora to ${SHORT}" -- upstream.env
-          git push origin upstream-bump
-          if [[ -z "$(gh pr list --head upstream-bump --base gravity --state open --json number --jq '.[].number')" ]]; then
+          git push --force origin upstream-bump
+          # PRs opened with GITHUB_TOKEN don't trigger pull_request workflows
+          gh workflow run latest.yml --ref upstream-bump
+          if [[ -z "${PR}" ]]; then
+            # needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests"
             gh pr create --head upstream-bump --base gravity \
               --title "chore: bump upstream Aurora" \
               --body "Moves \`upstream.env\` to the newest \`ublue-os/aurora\` commit. The *Latest Images* run on this branch is the test; merge when it is green."
           fi
-          # PRs opened with GITHUB_TOKEN don't trigger pull_request workflows
-          gh workflow run latest.yml --ref upstream-bump

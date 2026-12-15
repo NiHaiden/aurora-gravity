@@ -41,7 +41,8 @@ touches. Refresh that patch on the branch:
 git switch upstream-bump
 ./assemble.sh                      # prints "patch failed: patches/<name>.patch"
 cd build                           # upstream at the new pin, earlier patches applied
-git apply --3way ../patches/<name>.patch   # resolve the conflict in the file
+git apply --reject ../patches/<name>.patch   # applies what fits, leaves the rest in <file>.rej
+$EDITOR <file> <file>.rej          # make the rejected change by hand, then delete the .rej
 git diff HEAD -- <file> > ../patches/<name>.patch
 cd .. && ./assemble.sh             # must pass now; commit and push
 ```

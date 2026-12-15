@@ -149,8 +149,9 @@ jobs:
           MATRIX_STREAM_NAME: ${{ matrix.stream_name }}
           MATRIX_IMAGE_FLAVOR: ${{ matrix.image_flavor }}
         run: |
+          # no repo_organization override: the Justfile reads GITHUB_REPOSITORY_OWNER
+          # itself and lowercases it ("NiHaiden" is not a valid image reference)
           $(command -v just) \
-            repo_organization="${GITHUB_REPOSITORY_OWNER}" \
             build \
             --image "${MATRIX_BASE_NAME}" \
             --tag "${MATRIX_STREAM_NAME}" \

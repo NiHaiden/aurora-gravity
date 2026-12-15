@@ -16,6 +16,12 @@ BREW_RUBY="$(find "${BREW_RUBY_DIR}" -path '*/portable-ruby/*/bin/ruby' -type f 
 test "$(od -An -tx1 -j18 -N1 "${BREW_RUBY}" | tr -d ' ')" = "b7"
 rm -rf "${BREW_RUBY_DIR}"
 
+# Image references must be lowercase: ujust rebase-helper/toggle-devmode build
+# registry paths from these, and policy.json only lists the lowercase repositories.
+IMAGE_INFO=/usr/share/ublue-os/image-info.json
+test "$(jq -r '."image-vendor"' "${IMAGE_INFO}")" = "nihaiden"
+jq -r '."image-ref"' "${IMAGE_INFO}" | grep -q '^ostree-image-signed:docker://ghcr\.io/nihaiden/aurora-gravity\(-dx\)\?$'
+
 GRAVITY_PACKAGES=(
   kernel-16k-core
   mesa-dri-drivers
