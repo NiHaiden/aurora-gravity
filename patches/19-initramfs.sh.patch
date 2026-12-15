@@ -1,0 +1,15 @@
+diff --git a/build_scripts/base/19-initramfs.sh b/build_scripts/base/19-initramfs.sh
+index 9ad609a7..090aa292 100755
+--- a/build_scripts/base/19-initramfs.sh
++++ b/build_scripts/base/19-initramfs.sh
+@@ -4,7 +4,9 @@ echo "::group:: ===$(basename "$0")==="
+ 
+ set -ouex pipefail
+ 
+-KERNEL_VERSION=$(rpm -q --queryformat="%{evr}.%{arch}" kernel-core)
++# aurora-gravity: kernel-16k installs to <evr>.<arch>+16k, so take the version from the modules dir
++KERNEL_VERSION=$(ls /usr/lib/modules)
++[[ $(wc -w <<< "${KERNEL_VERSION}") -eq 1 ]]
+ INITRAMFS="/usr/lib/modules/${KERNEL_VERSION}/initramfs.img"
+ 
+ # https://github.com/ublue-os/aurora/issues/2568

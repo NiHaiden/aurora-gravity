@@ -1,0 +1,81 @@
+diff --git a/Containerfile.in b/Containerfile.in
+index 5441968a..91f5be87 100644
+--- a/Containerfile.in
++++ b/Containerfile.in
+@@ -7,14 +7,10 @@ ARG KERNEL
+ ARG COMMON
+ ARG BREW
+ 
+-FROM ${COMMON} AS common
++FROM --platform=linux/amd64 ${COMMON} AS common
+ FROM ${BREW} AS brew
+ 
+-FROM ghcr.io/ublue-os/akmods:${AKMODS_FLAVOR}-${FEDORA_MAJOR_VERSION}-${KERNEL} AS akmods
+-
+-#if defined(NVIDIA)
+-FROM ghcr.io/ublue-os/akmods-nvidia-open:${AKMODS_FLAVOR}-${FEDORA_MAJOR_VERSION}-${KERNEL} AS akmods-nvidia-open
+-#endif
++# /* aurora-gravity: no ublue akmods; kernel-16k comes from the Gravity COPR (02-install-gravity-kernel.sh) */
+ 
+ FROM scratch AS ctx
+ COPY /build_scripts /build_scripts
+@@ -49,39 +45,17 @@ ENV PATH="/tmp/scripts/helpers:${PATH}"
+ 
+ # /* Install Packages, miscellaneous things that need a network */
+ 
+-# /* aurora, no nvidia */
+-#if !defined(NVIDIA)
+-RUN --mount=type=tmpfs,dst=/boot \
+-    --mount=type=tmpfs,dst=/var \
+-    --mount=type=bind,from=ctx,source=/,target=/ctx \
+-    --mount=type=cache,dst=/var/cache/libdnf5 \
+-    --mount=type=bind,from=akmods,src=/kernel-rpms,dst=/tmp/kernel-rpms \
+-    --mount=type=bind,from=akmods,src=/rpms/common,dst=/tmp/rpms/common \
+-    --mount=type=bind,from=akmods,src=/rpms/kmods,dst=/tmp/rpms/kmods \
+-    --mount=type=secret,id=GITHUB_TOKEN \
+-    /ctx/build_scripts/shared/build-prep.sh && \
+-    /ctx/build_scripts/base/01-packages.sh && \
+-    /ctx/build_scripts/base/02-install-common-kernel-akmods.sh && \
+-    /ctx/build_scripts/base/03-fetch.sh
+-#endif
+-
+-# /* aurora-nvidia-open */
+-#if defined(NVIDIA)
++# /* aurora-gravity: Apple Silicon (aarch64, 16K pages) */
+ RUN --mount=type=tmpfs,dst=/boot \
+     --mount=type=tmpfs,dst=/var \
+     --mount=type=bind,from=ctx,source=/,target=/ctx \
+     --mount=type=cache,dst=/var/cache/libdnf5 \
+-    --mount=type=bind,from=akmods,src=/kernel-rpms,dst=/tmp/kernel-rpms \
+-    --mount=type=bind,from=akmods,src=/rpms/common,dst=/tmp/rpms/common \
+-    --mount=type=bind,from=akmods,src=/rpms/kmods,dst=/tmp/rpms/kmods \
+-    --mount=type=bind,from=akmods-nvidia-open,src=/rpms,dst=/tmp/rpms/nvidia \
+     --mount=type=secret,id=GITHUB_TOKEN \
+     /ctx/build_scripts/shared/build-prep.sh && \
+     /ctx/build_scripts/base/01-packages.sh && \
+-    /ctx/build_scripts/base/02-install-common-kernel-akmods.sh && \
++    /ctx/build_scripts/base/02-install-gravity-kernel.sh && \
+     /ctx/build_scripts/base/03-fetch.sh && \
+-    /ctx/build_scripts/base/04-nvidia.sh
+-#endif
++    /ctx/build_scripts/base/05-gravity-platform.sh
+ 
+ # /* Everything that can be done offline after things are in place should be done here */
+ # /* dracut freaks out if /var is a different filesystem */
+@@ -90,12 +64,15 @@ RUN --network=none \
+     --mount=type=tmpfs,dst=/var/log \
+     --mount=type=bind,from=ctx,source=/,target=/ctx \
+     /ctx/build_scripts/base/16-override-install.sh && \
++    /ctx/build_scripts/base/16-gravity-signing.sh && \
++    /ctx/build_scripts/base/16-gravity-just.sh && \
+     /ctx/build_scripts/base/17-services.sh && \
+     /ctx/build_scripts/base/18-image-info.sh && \
+     /ctx/build_scripts/base/19-initramfs.sh && \
+     /ctx/build_scripts/shared/clean-stage.sh && \
+     /ctx/build_scripts/shared/unpackaged.sh && \
+-    /ctx/build_scripts/base/20-tests.sh
++    /ctx/build_scripts/base/20-tests.sh && \
++    /ctx/build_scripts/base/21-gravity-tests.sh
+ 
+ CMD ["/sbin/init"]
+ 
