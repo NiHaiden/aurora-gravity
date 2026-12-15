@@ -1,0 +1,57 @@
+diff --git a/build_scripts/base/01-packages.sh b/build_scripts/base/01-packages.sh
+index d9d75306..dd50844b 100755
+--- a/build_scripts/base/01-packages.sh
++++ b/build_scripts/base/01-packages.sh
+@@ -22,18 +22,28 @@ dnf versionlock add "${VERSIONLOCK[@]}"
+ PLASMA_VERS=$(rpm -q --qf "%{VERSION}" plasma-desktop)
+ COPR_PREFIX="copr:copr.fedorainfracloud.org"
+ 
++# aurora-gravity: Mesa must come from the Gravity COPR (Apple AGX driver), never
++# from negativo17. Only take the codec-related overrides from negativo.
+ OVERRIDES=(
+-  intel-gmmlib
+-  intel-mediasdk
+   libheif
+-  libva{-intel-media-driver,}
+-  mesa-{dri-drivers,filesystem,libEGL,libGL,libgbm,libOpenCL,vulkan-drivers}
++  libva
+   openh264
+ )
+ 
+-dnf5 distro-sync --skip-unavailable -y --repo='fedora-multimedia' "${OVERRIDES[@]}"
++dnf5 distro-sync --skip-unavailable --allowerasing -y --repo='fedora-multimedia' --from-vendor='negativo17.org' "${OVERRIDES[@]}"
+ dnf5 versionlock add "${OVERRIDES[@]}"
+ 
++# aurora-gravity: swap Fedora's Mesa for Gravity's (the gravity repo has priority=10,
++# so it wins) and lock it so later transactions can't revert it.
++mapfile -t MESA_PKGS < <(rpm -qa --qf '%{NAME}\n' 'mesa-*')
++dnf5 distro-sync -y --allowerasing "${MESA_PKGS[@]}"
++dnf5 -y install --skip-unavailable mesa-dri-drivers mesa-vulkan-drivers mesa-libOpenCL
++if rpm -qa --qf '%{RELEASE}\n' mesa-dri-drivers | grep -qv gravity; then
++  echo "mesa-dri-drivers is not the Gravity build"
++  exit 1
++fi
++dnf5 versionlock add 'mesa-*'
++
+ FEDORA_PACKAGES=(
+   adcli
+   alsa-firmware
+@@ -64,9 +74,7 @@ FEDORA_PACKAGES=(
+   htop
+   icoutils
+   ifuse
+-  igt-gpu-tools
+   input-remapper
+-  intel-compute-runtime
+   iwd
+   just
+   krb5-workstation
+@@ -127,6 +135,8 @@ KDE_GEAR_PACKAGES=(
+ )
+ 
+ FEDORA_PACKAGES_AMD64=(
++  igt-gpu-tools
++  intel-compute-runtime
+   powerstat
+ )
+ 

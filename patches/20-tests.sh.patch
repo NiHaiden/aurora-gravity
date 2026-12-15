@@ -1,0 +1,13 @@
+diff --git a/build_scripts/base/20-tests.sh b/build_scripts/base/20-tests.sh
+index 1f9e880d..3b5f8787 100755
+--- a/build_scripts/base/20-tests.sh
++++ b/build_scripts/base/20-tests.sh
+@@ -129,8 +129,6 @@ NEGATIVO=(
+   ffmpeg
+   libheif
+   libva
+-  mesa-filesystem
+-  mesa-dri-drivers
+   pipewire-libs-extra
+   x264-libs
+   x265-libs

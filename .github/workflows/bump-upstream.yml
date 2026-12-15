@@ -1,0 +1,79 @@
+# Moves upstream.env to the newest ublue-os/aurora commit (and the matching
+# multi-arch ublue-os/brew digest) on the rolling branch `upstream-bump`, opens a
+# PR for it and starts a build of that branch. A red build means upstream changed
+# something a patch touches: refresh the patch on that branch (see README).
+name: Bump upstream Aurora
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: gravity
+          fetch-depth: 0
+
+      - name: Resolve upstream
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ref="$(git ls-remote https://github.com/ublue-os/aurora.git refs/heads/main | cut -f1)"
+          [[ "${ref}" =~ ^[0-9a-f]{40}$ ]]
+          manifest="$(skopeo inspect --raw docker://ghcr.io/ublue-os/brew:latest)"
+          # must be an index that has an arm64 image
+          jq -e '[.manifests[].platform.architecture] | index("arm64")' <<<"${manifest}" >/dev/null
+          brew="sha256:$(printf '%s' "${manifest}" | sha256sum | cut -d' ' -f1)"
+          skopeo inspect --raw "docker://ghcr.io/ublue-os/brew@${brew}" >/dev/null
+
+          # An open PR may carry patch refreshes: keep its branch and only move the pin.
+          # Otherwise start over from gravity.
+          pr="$(gh pr list --head upstream-bump --base gravity --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${pr}" ]]; then
+            git checkout -q -B upstream-bump origin/upstream-bump
+          else
+            git checkout -q -B upstream-bump
+          fi
+          printf 'UPSTREAM_REF=%s\nBREW_DIGEST=%s\n' "${ref}" "${brew}" > upstream.env
+          echo "pr=${pr}" >> "$GITHUB_OUTPUT"
+          echo "short=${ref:0:8}" >> "$GITHUB_OUTPUT"
+          if git diff --quiet -- upstream.env; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push branch, start build, open PR
+        if: steps.resolve.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHORT: ${{ steps.resolve.outputs.short }}
+          PR: ${{ steps.resolve.outputs.pr }}
+        run: |
+          set -euo pipefail
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "chore: bump upstream Aurora to ${SHORT}" -- upstream.env
+          git push --force origin upstream-bump
+          # PRs opened with GITHUB_TOKEN don't trigger pull_request workflows
+          gh workflow run latest.yml --ref upstream-bump
+          if [[ -z "${PR}" ]]; then
+            # needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests"
+            gh pr create --head upstream-bump --base gravity \
+              --title "chore: bump upstream Aurora" \
+              --body "Moves \`upstream.env\` to the newest \`ublue-os/aurora\` commit. The *Latest Images* run on this branch is the test; merge when it is green."
+          fi

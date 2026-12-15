@@ -1,51 +1,260 @@
-> [!IMPORTANT]
-> **This is `aurora-gravity`**: an unofficial port of Aurora to Apple Silicon (aarch64) using the Gravity Linux 16K kernel. See **[README-GRAVITY.md](README-GRAVITY.md)** for what differs and how to install it. Please don't report issues with this build to ublue-os/aurora.
+# Aurora on Apple Silicon (Gravity Linux kernel)
 
-# Aurora
+`aurora-gravity` is [Aurora](https://github.com/ublue-os/aurora) (KDE, bootc/ostree,
+Fedora Kinoite base) rebuilt for **aarch64 Apple Silicon** using the
+[Gravity Linux](https://github.com/GravityLinux) platform stack instead of
+Universal Blue's x86-oriented kernel/akmods:
 
-[![Codacy Badge](https://app.codacy.com/project/badge/Grade/a940189170c8456c85a75ea36edb32c7)](https://app.codacy.com/gh/ublue-os/aurora/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
-[![Stable Images](https://github.com/ublue-os/aurora/actions/workflows/build-image-stable.yml/badge.svg)](https://github.com/ublue-os/aurora/actions/workflows/build-image-stable.yml) [![Latest Images](https://github.com/ublue-os/aurora/actions/workflows/build-image-latest-main.yml/badge.svg)](https://github.com/ublue-os/aurora/actions/workflows/build-image-latest-main.yml) [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/ublue-os/aurora-docs)
+| Piece | Upstream Aurora | aurora-gravity |
+|---|---|---|
+| Kernel | `ghcr.io/ublue-os/akmods` (Fedora/CoreOS, 4K pages) | Gravity `kernel-16k` (COPR `adevwithanidea/gravity`) |
+| Mesa | negativo17 | Gravity Mesa (Apple AGX/Asahi driver) |
+| Initramfs | stock dracut | + `dracut-gravity` (Apple platform drivers, vendor firmware from the ESP) |
+| Boot chain | shim → GRUB | m1n1 stage 1 → **m1n1 stage 2 + DTBs + U-Boot** (`ESP:/m1n1/boot.bin`) → shim → GRUB |
+| Kernel modules (xone, v4l2loopback, ZFS, NVIDIA) | yes | not included |
+| Arch | x86_64 | aarch64 only |
 
-[![LFX Active Contributors](https://insights.linuxfoundation.org/api/badge/active-contributors?project=aurora&repos=https://github.com/ublue-os/aurora)](https://insights.linuxfoundation.org/project/aurora) [![LFX Health Score](https://insights.linuxfoundation.org/api/badge/health-score?project=aurora)](https://insights.linuxfoundation.org/project/aurora) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ublue-os/aurora/badge)](https://scorecard.dev/viewer/?uri=github.com/ublue-os/aurora) 
+Images: `ghcr.io/nihaiden/aurora-gravity:latest` (daily) and `:stable` (weekly), plus
+the Developer Experience variant `ghcr.io/nihaiden/aurora-gravity-dx` with the same
+tags (see [below](#developer-experience-aurora-gravity-dx)). All are signed with
+[`aurora-gravity.pub`](overlay/system_files/shared/etc/pki/containers/aurora-gravity.pub).
 
-[<img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ublue-os/countme/main/badge-endpoints/aurora.json&label=Weekly%20Device%20Counts&logo=data:image/png;base64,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">](https://github.com/ublue-os/aurora)
+## How this repo works
 
-![aurora](https://github.com/user-attachments/assets/269bda65-665a-4232-96e5-b165ab846e9a)
+This repo holds only what differs from upstream Aurora. Nothing from upstream is
+copied here; it is fetched at build time.
 
-Aurora is a delightful KDE desktop experience for end-users that are looking for reliability and developers for the most-hassle free setup. Zero maintenance included.
+| Path | What it is |
+|---|---|
+| `upstream.env` | The pinned `ublue-os/aurora` commit, and the multi-arch `ublue-os/brew` digest |
+| `overlay/` | Files added on top of the upstream tree: the Gravity kernel, platform, signing, `ujust` and test scripts, the Gravity COPR repo and key, the m1n1 sync service |
+| `patches/` | Small edits to upstream files, one patch per file |
+| `assemble.sh` | Clones upstream at the pin into `build/`, copies `overlay/`, applies `patches/` |
+| `.github/workflows/` | Build (`latest` daily, `stable` weekly), image cleanup, and the upstream bump |
 
-- [Download Aurora](https://getaurora.dev)
-
-## Documentation
-
-1. [Discussions and Announcements](https://github.com/ublue-os/aurora/discussions) - strongly recommended!
-2. [Documentation](https://docs.getaurora.dev/)
-3. [Contributing Guide](https://universal-blue.org/contributing.html)
-4. [Local Building Guide](https://docs.getaurora.dev/guides/building)
-
-The `system_files`, `flatpak` and `logos` directory have been moved to [here](https://github.com/get-aurora-dev/common).
-
-### Secure Boot
-
-Secure Boot is supported by default on our systems, providing an additional layer of security. After the first installation, you will be prompted to enroll the secure boot key in the BIOS.
-
-Enter the password `universalblue`
-when prompted to enroll our key.
-
-If this step is not completed during the initial setup, you can manually enroll the key by running the following command in the terminal:
-
-`
-ujust enroll-secure-boot-key
-`
-
-Secure boot is supported with our custom key. The pub key can be found in the root of the akmods repository [here](https://github.com/ublue-os/akmods/raw/main/certs/public_key.der).
-If you'd like to enroll this key prior to installation or rebase, download the key and run the following:
+**Following upstream.** `bump-upstream.yml` runs daily. When upstream has new commits
+it moves the pin on the `upstream-bump` branch, opens a PR and builds that branch.
+Green build: merge. Red build in the *Assemble* step: upstream changed lines a patch
+touches. Refresh that patch on the branch:
 
 ```bash
-sudo mokutil --timeout -1
-sudo mokutil --import public_key.der
+git switch upstream-bump
+./assemble.sh                      # prints "patch failed: patches/<name>.patch"
+cd build                           # upstream at the new pin, earlier patches applied
+git apply --reject ../patches/<name>.patch   # applies what fits, leaves the rest in <file>.rej
+$EDITOR <file> <file>.rej          # make the rejected change by hand, then delete the .rej
+git diff HEAD -- <file> > ../patches/<name>.patch
+cd .. && ./assemble.sh             # must pass now; commit and push
 ```
 
-## Repobeats
+**Building locally** (on an Apple Silicon Linux machine; needs podman/buildah, just,
+yq, cosign, skopeo):
 
-![Alt](https://repobeats.axiom.co/api/embed/c86e98a6654e55f789375ff210dd4eb95f757906.svg "Repobeats analytics image")
+```bash
+./assemble.sh
+cd build
+just build --image aurora-gravity --tag latest --flavor main
+just build --image aurora-gravity-dx --tag latest --flavor main   # Developer Experience variant
+```
+
+## How the Apple Silicon bits work on ostree
+
+On package-based Gravity, `kernel-install` runs `update-m1n1`, which rebuilds
+`ESP:/m1n1/boot.bin` from the kernel's DTBs. ostree never runs kernel-install, so
+the image ships `aurora-gravity-m1n1-sync.service`. It rebuilds `boot.bin` from
+the deployment that boots next (`ostree admin status` lists it first), once at boot
+and once at shutdown, after `ostree-finalize-staged`. So after a `bootc upgrade`,
+the new kernel's DTBs are in place before you reboot into it. `update-m1n1` keeps
+the previous file as `boot.bin.old`.
+
+## Installing on a Mac that already runs Gravity Linux
+
+This **replaces** the existing Gravity installation in place with
+`bootc install to-existing-root`. It reuses your existing APFS stub (m1n1 stage 1),
+ESP, `/boot` and btrfs partitions; macOS is never touched.
+
+What happens to your data:
+- **`/home`** (btrfs subvolume `home`) is kept and remounted at `/var/home`.
+- **The old root** (subvolume `root`) is kept on disk, but stops being bootable:
+  `/boot` is wiped, and the ESP's `EFI/` is rewritten. `m1n1/` and `vendorfw/` are
+  kept, because bootc ≥ 1.17 only removes `EFI/` and `loader/`.
+- **Users and `/etc`** come fresh from the image. You recreate your user on first
+  boot.
+
+### 0. Prerequisites
+
+- macOS still boots. Hold the power button at startup to get the boot picker.
+- An external drive for backups.
+- The image is built and published. Check the Actions tab, or run
+  `skopeo inspect docker://ghcr.io/nihaiden/aurora-gravity:latest`.
+
+### 1. Back up
+
+```bash
+BK=/run/media/$USER/<your-external-drive>/pre-aurora   # adjust
+mkdir -p "$BK"
+sudo tar -C /boot/efi -cpf "$BK/esp.tar" .      # m1n1/boot.bin, vendorfw/, EFI/
+sudo tar -C /boot     -cpf "$BK/boot.tar" .     # old kernels + GRUB config
+sudo cp /etc/fstab "$BK/fstab"
+# and of course: back up anything in /home you can't lose
+```
+
+### 2. Pull and verify the image
+
+```bash
+sudo podman pull ghcr.io/nihaiden/aurora-gravity:latest
+# optional: verify the signature
+curl -LO https://raw.githubusercontent.com/NiHaiden/aurora-gravity/gravity/overlay/system_files/shared/etc/pki/containers/aurora-gravity.pub
+cosign verify --key aurora-gravity.pub ghcr.io/nihaiden/aurora-gravity:latest
+```
+
+### 3. Install over the running system
+
+```bash
+sudo podman run --rm --privileged --pid=host \
+  -v /dev:/dev -v /var/lib/containers:/var/lib/containers -v /:/target \
+  --security-opt label=type:unconfined_t \
+  ghcr.io/nihaiden/aurora-gravity:latest \
+  bootc install to-existing-root \
+    --acknowledge-destructive \
+    --generic-image \
+    --target-imgref ghcr.io/nihaiden/aurora-gravity:latest
+```
+
+- `--generic-image` stops bootupd from writing EFI boot variables, which U-Boot
+  doesn't persist. Your ESP keeps using the fallback path `EFI/BOOT/BOOTAA64.EFI`,
+  exactly like Gravity does today.
+- `root=UUID=…` and `rootflags=subvol=root` are inherited from the running kernel's
+  command line.
+- The `/boot` line is carried over from `/etc/fstab`.
+
+### 4. Before rebooting: check the boot chain and mount /home
+
+```bash
+sudo ls -l /boot/efi/m1n1/boot.bin /boot/efi/vendorfw/firmware.cpio  # must exist
+sudo ls /boot/efi/EFI/BOOT /boot/efi/EFI/fedora                      # BOOTAA64.EFI, shimaa64.efi, grubaa64.efi
+sudo ls /boot/loader/entries                                         # one ostree-1-*.conf entry
+
+# If m1n1/ or vendorfw/ are missing, restore them from the backup:
+#   sudo tar -C /boot/efi -xpf "$BK/esp.tar" ./m1n1 ./vendorfw
+
+# Mount the existing home subvolume in the new deployment
+DEPLOY=$(sudo ls -d /ostree/deploy/default/deploy/*.0 | head -n1)
+ROOT_UUID=$(findmnt -no UUID /)
+echo "UUID=${ROOT_UUID} /var/home btrfs compress=zstd:1,subvol=home 0 0" | sudo tee -a "${DEPLOY}/etc/fstab"
+sudo cat "${DEPLOY}/etc/fstab"
+```
+
+### 5. First boot
+
+Reboot. Plasma Setup runs on first boot. Create your user with the **same username**
+as before (for example `niklas`). As the first user it gets UID 1000 and reuses the
+existing `/var/home/<user>`. Then:
+
+```bash
+# switch to signature-verified updates (uses the key baked into the image)
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/nihaiden/aurora-gravity:latest
+bootc status
+systemctl status aurora-gravity-m1n1-sync.service   # should be active (exited)
+uname -r                                            # …gravity.fc44.aarch64+16k
+```
+
+Updates come from `uupd` automatically, or run `ujust update`. To roll back, run
+`sudo bootc rollback`, or pick the previous entry in the GRUB menu.
+
+### Recovery
+
+- **macOS** is unaffected. Hold the power button and pick it in the boot picker.
+- **A new deployment doesn't boot:** choose the older entry in GRUB. Its DTBs may be
+  newer for one boot; `aurora-gravity-m1n1-sync` re-syncs `boot.bin` once you're
+  back in.
+- **Bad `boot.bin`:** boot macOS, mount the ESP (`diskutil list`, then
+  `diskutil mount diskXsY`), and copy `m1n1/boot.bin.old` (or `boot.bin` from
+  `esp.tar`) over `m1n1/boot.bin`.
+- **Going back to package-based Gravity:** the old root is still in subvolume
+  `root`. Restore `boot.tar` into `/boot`, and `EFI/` from `esp.tar` into the ESP,
+  from any Linux environment that can mount them. Or reinstall Gravity with its
+  installer.
+
+## Developer Experience (aurora-gravity-dx)
+
+`aurora-gravity-dx` is [Aurora-DX](https://docs.getaurora.dev/dx/aurora-dx-intro) on top
+of `aurora-gravity`. It has the same package set: VS Code, Docker CE, the Podman extras,
+libvirt/QEMU/virt-manager, Incus/LXC, Cockpit, the BPF tracing tools, android-tools and
+kcli. It's built from upstream's `build_scripts/dx/` scripts. Differences from
+upstream Aurora-DX:
+
+- **`kernel-16k-devel`** is included and must match the Gravity kernel exactly
+  (`21-gravity-tests.sh` checks this), so DKMS and out-of-tree modules can build.
+- **No ROCm.** `rocm-hip`/`rocm-opencl` are x86_64-only in Fedora, and Apple Silicon
+  has no AMD GPU.
+- **`edk2-aarch64`** is added, so virt-manager can create UEFI aarch64 guests. Upstream
+  only ships the x86 `edk2-ovmf`.
+- No `-nvidia-open` variant.
+
+### Switching
+
+```bash
+ujust toggle-devmode   # aurora-gravity <-> aurora-gravity-dx, keeps your stream (latest/stable)
+# reboot, then:
+ujust dx-group         # add yourself to docker / libvirt / incus-admin / dialout
+```
+
+`toggle-devmode` comes from get-aurora-dev/common. As shipped, it would switch to
+`aurora-dx-gravity`, which doesn't exist; `16-gravity-just.sh` patches it to use
+`<image>-dx`. The same script limits `ujust rebase-helper` / `ujust switch-stream` to
+`aurora-gravity{,-dx}` and the `stable`/`latest` streams. Upstream offers `aurora`,
+`aurora-dx`, the nvidia images and `testing`, none of which exist here. To switch by
+hand:
+
+```bash
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/nihaiden/aurora-gravity-dx:latest
+```
+
+The switch is checked against your *current* image's `policy.json`. Every image built
+since DX was added trusts both repositories with `aurora-gravity.pub`, so the switch is
+signature-verified. Older images don't list `aurora-gravity-dx`, and their policy
+accepts unlisted repositories without any check. The switch still works, but that first
+pull isn't verified. Either run `ujust update` and reboot first, or verify the image
+yourself before switching:
+
+```bash
+cosign verify --key /etc/pki/containers/aurora-gravity.pub ghcr.io/nihaiden/aurora-gravity-dx:latest
+```
+
+Once you're on DX, its own policy trusts `aurora-gravity-dx`, so later updates are
+verified.
+
+### VMs and containers on Apple Silicon
+
+- **KVM only accelerates aarch64 guests.** x86_64 VMs (`qemu-system-x86-core` and
+  `edk2-ovmf` are included) run under TCG emulation, which works but is slow.
+- Apple CPUs have no 64K page granule, so guest kernels built for 64K pages
+  (for example `kernel-64k`) won't boot. Standard 4K aarch64 guests are fine.
+- x86_64 container images run through `qemu-user-static` binfmt, e.g.
+  `podman run --arch amd64 …` or `docker run --platform linux/amd64 …`.
+- The host uses 16K pages. A few arm64 binaries assume 4K pages and crash on start,
+  most often bundled `jemalloc` builds. That's a property of the binary or container
+  image, not of DX.
+
+## Homebrew on aarch64
+
+The image bundles Homebrew from [`ghcr.io/ublue-os/brew`](https://github.com/ublue-os/brew)
+as `/usr/share/homebrew.tar.zst`. On first boot, `brew-setup.service` unpacks it to
+`/home/linuxbrew/.linuxbrew`.
+
+The image must be pinned by its **multi-arch index digest**. Upstream's
+`image-versions.yml` pins the amd64-only manifest, which ships an x86-64 portable Ruby;
+every real `brew` command then fails with
+`qemu-x86_64-static: Could not open '/lib64/ld-linux-x86-64.so.2'`. So `assemble.sh`
+replaces that digest with `BREW_DIGEST` from `upstream.env`, and `21-gravity-tests.sh`
+fails the build if the bundled Ruby isn't aarch64.
+
+If you installed from an image with the broken pin, `brew-setup` won't run again,
+because `/home/linuxbrew/.linuxbrew` already exists. Repair it in place:
+
+```bash
+rm -rf /home/linuxbrew/.linuxbrew/Homebrew/Library/Homebrew/vendor/portable-ruby/*
+brew vendor-install ruby   # shell-only command; fetches the arm64_linux portable Ruby
+brew config                # should print "Homebrew Ruby: …" without errors
+```
