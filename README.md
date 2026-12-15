@@ -1,7 +1,7 @@
 # Aurora on Apple Silicon (Gravity Linux kernel)
 
 `aurora-gravity` is [Aurora](https://github.com/ublue-os/aurora) (KDE, bootc/ostree,
-Fedora 44 Kinoite base) rebuilt for **aarch64 Apple Silicon** using the
+Fedora Kinoite base) rebuilt for **aarch64 Apple Silicon** using the
 [Gravity Linux](https://github.com/GravityLinux) platform stack instead of
 Universal Blue's x86-oriented kernel/akmods:
 
@@ -17,7 +17,44 @@ Universal Blue's x86-oriented kernel/akmods:
 Images: `ghcr.io/nihaiden/aurora-gravity:latest` (daily) and `:stable` (weekly), plus
 the Developer Experience variant `ghcr.io/nihaiden/aurora-gravity-dx` with the same
 tags (see [below](#developer-experience-aurora-gravity-dx)). All are signed with
-[`aurora-gravity.pub`](system_files/shared/etc/pki/containers/aurora-gravity.pub).
+[`aurora-gravity.pub`](overlay/system_files/shared/etc/pki/containers/aurora-gravity.pub).
+
+## How this repo works
+
+This repo holds only what differs from upstream Aurora. Nothing from upstream is
+copied here; it is fetched at build time.
+
+| Path | What it is |
+|---|---|
+| `upstream.env` | The pinned `ublue-os/aurora` commit, and the multi-arch `ublue-os/brew` digest |
+| `overlay/` | Files added on top of the upstream tree: the Gravity kernel, platform, signing, `ujust` and test scripts, the Gravity COPR repo and key, the m1n1 sync service |
+| `patches/` | Small edits to upstream files, one patch per file |
+| `assemble.sh` | Clones upstream at the pin into `build/`, copies `overlay/`, applies `patches/` |
+| `.github/workflows/` | Build (`latest` daily, `stable` weekly), image cleanup, and the upstream bump |
+
+**Following upstream.** `bump-upstream.yml` runs daily. When upstream has new commits
+it moves the pin on the `upstream-bump` branch, opens a PR and builds that branch.
+Green build: merge. Red build in the *Assemble* step: upstream changed lines a patch
+touches. Refresh that patch on the branch:
+
+```bash
+git switch upstream-bump
+./assemble.sh                      # prints "patch failed: patches/<name>.patch"
+cd build                           # upstream at the new pin, earlier patches applied
+git apply --3way ../patches/<name>.patch   # resolve the conflict in the file
+git diff HEAD -- <file> > ../patches/<name>.patch
+cd .. && ./assemble.sh             # must pass now; commit and push
+```
+
+**Building locally** (on an Apple Silicon Linux machine; needs podman/buildah, just,
+yq, cosign, skopeo):
+
+```bash
+./assemble.sh
+cd build
+just build --image aurora-gravity --tag latest --flavor main
+just build --image aurora-gravity-dx --tag latest --flavor main   # Developer Experience variant
+```
 
 ## How the Apple Silicon bits work on ostree
 
@@ -66,7 +103,7 @@ sudo cp /etc/fstab "$BK/fstab"
 ```bash
 sudo podman pull ghcr.io/nihaiden/aurora-gravity:latest
 # optional: verify the signature
-curl -LO https://raw.githubusercontent.com/NiHaiden/aurora-gravity/gravity/system_files/shared/etc/pki/containers/aurora-gravity.pub
+curl -LO https://raw.githubusercontent.com/NiHaiden/aurora-gravity/gravity/overlay/system_files/shared/etc/pki/containers/aurora-gravity.pub
 cosign verify --key aurora-gravity.pub ghcr.io/nihaiden/aurora-gravity:latest
 ```
 
@@ -143,11 +180,11 @@ Updates come from `uupd` automatically, or run `ujust update`. To roll back, run
 `aurora-gravity-dx` is [Aurora-DX](https://docs.getaurora.dev/dx/aurora-dx-intro) on top
 of `aurora-gravity`. It has the same package set: VS Code, Docker CE, the Podman extras,
 libvirt/QEMU/virt-manager, Incus/LXC, Cockpit, the BPF tracing tools, android-tools and
-kcli. It's built from the same `build_scripts/dx/` scripts as upstream. Differences from
+kcli. It's built from upstream's `build_scripts/dx/` scripts. Differences from
 upstream Aurora-DX:
 
 - **`kernel-16k-devel`** is included and must match the Gravity kernel exactly
-  (`10-tests-dx.sh` checks this), so DKMS and out-of-tree modules can build.
+  (`21-gravity-tests.sh` checks this), so DKMS and out-of-tree modules can build.
 - **No ROCm.** `rocm-hip`/`rocm-opencl` are x86_64-only in Fedora, and Apple Silicon
   has no AMD GPU.
 - **`edk2-aarch64`** is added, so virt-manager can create UEFI aarch64 guests. Upstream
@@ -199,92 +236,18 @@ verified.
   most often bundled `jemalloc` builds. That's a property of the binary or container
   image, not of DX.
 
-## Flatpak apps: pink windows / no GPU
-
-**Symptom:** every Flatpak app with GPU rendering opens as a solid pink (magenta)
-window. That includes the Flathub Firefox and Chrome.
-
-**Cause:** Flatpak apps don't use the host's Mesa. They use the runtime's
-`org.freedesktop.Platform.GL.default`, which is Flathub's stock Mesa. That Mesa only
-speaks the upstream Asahi kernel interface, but Gravity's GPU driver (`asahi_m4` on M4)
-has a different interface. So every GPU submission from inside the sandbox is
-rejected, and nothing gets drawn:
-
-```
-DRM_IOCTL_ASAHI_QUEUE_CREATE failed: Invalid argument
-DRM_IOCTL_ASAHI_SUBMIT render failed: No such file or directory
-```
-
-You can't just copy the host Mesa into the sandbox: it's built against Fedora's
-glibc 2.43, and the 25.08 runtime has 2.42.
-
-**Fix:** build Gravity's Mesa, at the exact revision the host uses, against the Flatpak
-SDK. Install it as a local GL extension, `org.freedesktop.Platform.GL.gravity`, and
-select it with `FLATPAK_GL_DRIVERS=gravity`.
-[`contrib/flatpak-gl-gravity.sh`](contrib/flatpak-gl-gravity.sh) does all of that:
-
-```bash
-contrib/flatpak-gl-gravity.sh       # as your normal user; ~30 min the first time
-# then log out and back in
-```
-
-What the script does:
-- Installs `org.freedesktop.Sdk//25.08` and `org.freedesktop.Sdk.Extension.llvm22//25.08`.
-- Builds SPIRV-Tools, SPIRV-LLVM-Translator and libclc, which Mesa needs to compile
-  the Asahi GPU kernels. These are build-only and cached in `~/.cache/flatpak-gl-gravity`.
-- Builds the asahi GL/Vulkan drivers plus llvmpipe, from `GravityLinux/mesa` at the
-  host's `gravity-mesa-revision` (`rpm -q --provides mesa-dri-drivers`).
-- Installs them to
-  `~/.local/share/flatpak/extension/org.freedesktop.Platform.GL.gravity/aarch64/25.08`.
-  Flatpak picks this up for system-wide apps too.
-- Writes `FLATPAK_GL_DRIVERS=gravity` to
-  `~/.config/environment.d/60-flatpak-gl-gravity.conf`.
-
-Check that it worked: quit the app completely, then open `chrome://gpu` or Firefox's
-`about:support`. The renderer should be the Gravity AGX driver, for example
-`ANGLE (Mesa, AGX G16G B1, OpenGL ES 3.0)` on M4. If it still shows the stock driver
-(`AGX G13/G14` on an M4) and the windows are pink, the app was started without
-`FLATPAK_GL_DRIVERS=gravity`. Log out and back in.
-
-`FLATPAK_GL_DRIVERS` has to be set in the environment of the `flatpak run` command
-itself, because Flatpak reads it there to choose which GL extension to mount.
-Setting it inside the sandbox does nothing: `flatpak override --env=…` and
-`flatpak run --env=…` leave the app on `GL.default`. The environment.d file the
-script writes covers everything you launch from the desktop session. In a shell
-started before you logged back in, run `export FLATPAK_GL_DRIVERS=gravity` first.
-
-**Keep it in sync with the host.** The extension has to match the kernel driver's
-interface, so rebuild it after a gravity Mesa or kernel update.
-`contrib/flatpak-gl-gravity.sh --check` tells you whether it's stale. Re-running the
-script only rebuilds Mesa.
-
-**Limitations:**
-- Only covers apps on the `25.08` runtime. For another runtime branch, run
-  `RUNTIME_BRANCH=<branch> contrib/flatpak-gl-gravity.sh`; this needs a matching
-  `llvm22` SDK extension. While `FLATPAK_GL_DRIVERS=gravity` is set, an app on a
-  branch with no `gravity` build gets no GL driver at all, not even the stock one.
-  `flatpak list --app --columns=application,runtime` shows which branches you need.
-- Per user: the extension and the env file live in your home directory. Other
-  accounts need to run the script themselves.
-- Switching back is just a matter of removing the env file and logging in again.
-  Flatpak then falls back to `GL.default`, and the pink windows return.
-- Stopgap without building anything, per app:
-  `flatpak override --user --env=LIBGL_ALWAYS_SOFTWARE=1 <app-id>` forces software
-  rendering. For Chrome, also put `--disable-gpu` in
-  `~/.var/app/com.google.Chrome/config/chrome-flags.conf`.
-
 ## Homebrew on aarch64
 
 The image bundles Homebrew from [`ghcr.io/ublue-os/brew`](https://github.com/ublue-os/brew)
 as `/usr/share/homebrew.tar.zst`. On first boot, `brew-setup.service` unpacks it to
 `/home/linuxbrew/.linuxbrew`.
 
-`image-versions.yml` must pin that image by its **multi-arch index digest**. An earlier
-pin pointed at the amd64-only manifest, so aarch64 images shipped an x86-64 portable
-Ruby. Every real `brew` command then failed with
-`qemu-x86_64-static: Could not open '/lib64/ld-linux-x86-64.so.2'`. Only
-`brew --version` still worked, because it's plain shell. `20-tests.sh` now fails the
-build if the bundled Ruby doesn't match the image architecture.
+The image must be pinned by its **multi-arch index digest**. Upstream's
+`image-versions.yml` pins the amd64-only manifest, which ships an x86-64 portable Ruby;
+every real `brew` command then fails with
+`qemu-x86_64-static: Could not open '/lib64/ld-linux-x86-64.so.2'`. So `assemble.sh`
+replaces that digest with `BREW_DIGEST` from `upstream.env`, and `21-gravity-tests.sh`
+fails the build if the bundled Ruby isn't aarch64.
 
 If you installed from an image with the broken pin, `brew-setup` won't run again,
 because `/home/linuxbrew/.linuxbrew` already exists. Repair it in place:
@@ -294,35 +257,3 @@ rm -rf /home/linuxbrew/.linuxbrew/Homebrew/Library/Homebrew/vendor/portable-ruby
 brew vendor-install ruby   # shell-only command; fetches the arm64_linux portable Ruby
 brew config                # should print "Homebrew Ruby: …" without errors
 ```
-
-## LibrePods (AirPods)
-
-[LibrePods](https://github.com/librepods-org/librepods) controls AirPods: battery
-level, listening modes, ear detection and more. It's ported from
-[strudelrora](https://github.com/NiHaiden/strudelrora). The published Linux release is
-very old, so every image build compiles the upstream `linux/rust` branch (the Rust
-rewrite upstream recommends) in a separate `librepods` stage of `Containerfile.in`
-(`build_scripts/librepods/build.sh`). `just build` resolves the branch's latest commit
-and passes it as the `LIBREPODS_REF` build-arg. Each image records the commit it
-contains in `/usr/share/librepods/commit`.
-
-The image also turns on
-[VendorID spoofing](https://github.com/librepods-org/librepods#vendorid-spoofing). It
-sets `DeviceID = bluetooth:004C:0000:0000` in `/etc/bluetooth/main.conf`, so the
-machine identifies as an Apple device to **every** Bluetooth peer. AirPods cache this
-value, so you may have to re-pair them once. If you have edited
-`/etc/bluetooth/main.conf` yourself, bootc keeps your copy and you have to add the line
-by hand.
-
-The image also ships `kairpods`, a separate AirPods app. Don't run both at the same
-time, because they would compete for the AirPods connection.
-
-## Building locally (on an Apple Silicon Linux machine)
-
-```bash
-just build --image aurora-gravity --tag latest --flavor main      # needs podman/buildah, just, yq, cosign, skopeo
-just build --image aurora-gravity-dx --tag latest --flavor main   # Developer Experience variant
-```
-
-CI builds on GitHub's `ubuntu-26.04-arm` runners. See
-`.github/workflows/build-image-latest-main.yml`.
