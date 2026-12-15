@@ -12,7 +12,6 @@ on:
       - "**.md"
   schedule:
     - cron: "30 4 * * *" # daily, picks up new Gravity kernels/Mesa and Fedora updates
-  workflow_call:
   workflow_dispatch:
 
 permissions: {}
@@ -20,7 +19,7 @@ permissions: {}
 jobs:
   build-image-latest:
     name: Build Latest Images
-    uses: ./.github/workflows/reusable-build.yml
+    uses: ./.github/workflows/build.yml
     permissions:
       contents: read
       packages: write
@@ -30,8 +29,6 @@ jobs:
     secrets:
       SIGNING_SECRET: ${{ secrets.SIGNING_SECRET }}
     with:
-      brand_name: aurora-gravity
-      image_flavors: '["main"]'
       stream_name: latest
-      architecture: '["aarch64"]'
-      publish: ${{ github.event_name != 'pull_request' }}
+      # only the default branch publishes; PRs and the upstream-bump branch just build
+      publish: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/gravity' }}
