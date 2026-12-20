@@ -37,10 +37,10 @@ replace_line "${ROLLBACK_HELPER}" \
     'IMAGES=(aurora aurora-dx aurora-nvidia-open aurora-dx-nvidia-open)' \
     'IMAGES=(aurora-gravity aurora-gravity-dx) # aurora-gravity: see 16-gravity-just.sh'
 replace_line "${ROLLBACK_HELPER}" \
-    'CHANNELS=(stable latest testing)' \
+    'CHANNELS=(stable testing)' \
     'CHANNELS=(stable latest)'
 replace_line "${ROLLBACK_HELPER}" \
-    '  echo -e "\nstable: The default selection (weekly builds) with gated CoreOS kernel\nlatest: For enthusiast, stock Fedora kernel and latest updates\ntesting: Get a sneak peak into future Aurora builds and Fedora versions\n\nSee our docs: https://docs.getaurora.dev/guides/release-streams\n"' \
+    '  echo -e "\nstable: The default selection (weekly builds) with gated CoreOS kernel\ntesting: Get a sneak peak into future Aurora builds and Fedora versions\n\nSee our docs: https://docs.getaurora.dev/guides/release-streams\n"' \
     '  echo -e "\nstable: Weekly builds\nlatest: Daily builds with the newest Gravity kernel, Mesa and Fedora updates\n\nSee: https://github.com/NiHaiden/aurora-gravity/blob/gravity/README.md\n"'
 bash -n "${ROLLBACK_HELPER}"
 
