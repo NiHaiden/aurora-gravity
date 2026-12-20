@@ -1,8 +1,8 @@
 diff --git a/build_scripts/dx/00-dx.sh b/build_scripts/dx/00-dx.sh
-index 51a17e1e..27113716 100755
+index c3e9306..036fb44 100755
 --- a/build_scripts/dx/00-dx.sh
 +++ b/build_scripts/dx/00-dx.sh
-@@ -57,11 +57,23 @@ FEDORA_PACKAGES=(
+@@ -55,11 +55,22 @@ FEDORA_PACKAGES=(
  )
  
  # rocm doesn't work well on nvidia
@@ -18,9 +18,8 @@ index 51a17e1e..27113716 100755
 +  # aurora-gravity: UEFI firmware for native (KVM) aarch64 guests; edk2-ovmf only
 +  # covers emulated x86_64 guests.
 +  FEDORA_PACKAGES+=("edk2-aarch64")
-+  # bcc Recommends kernel-devel, which would pull in Gravity's 4K kernel-devel;
-+  # gravity-platform-metapackage-core conflicts with it. Headers for the 16K kernel
-+  # come from kernel-16k-devel (02-install-gravity-kernel.sh).
++  # bcc Recommends kernel-devel, which would pull in Fedora's 4K kernel-devel.
++  # It doesn't match kernel-aurora, and Aurora Silicon ships no kernel-aurora-devel.
 +  DNF_EXCLUDES+=("--exclude=kernel-devel")
 +fi
 +

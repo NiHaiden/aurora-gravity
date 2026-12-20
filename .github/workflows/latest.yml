@@ -11,7 +11,7 @@ on:
     paths-ignore:
       - "**.md"
   schedule:
-    - cron: "30 4 * * *" # daily, picks up new Gravity kernels/Mesa and Fedora updates
+    - cron: "30 4 * * *" # daily, picks up new Aurora Silicon kernels/Mesa and Fedora updates
   workflow_dispatch:
 
 permissions: {}

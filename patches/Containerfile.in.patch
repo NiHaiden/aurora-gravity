@@ -1,5 +1,5 @@
 diff --git a/Containerfile.in b/Containerfile.in
-index 5441968a..91f5be87 100644
+index 5441968..b0c090f 100644
 --- a/Containerfile.in
 +++ b/Containerfile.in
 @@ -7,14 +7,10 @@ ARG KERNEL
@@ -15,7 +15,7 @@ index 5441968a..91f5be87 100644
 -#if defined(NVIDIA)
 -FROM ghcr.io/ublue-os/akmods-nvidia-open:${AKMODS_FLAVOR}-${FEDORA_MAJOR_VERSION}-${KERNEL} AS akmods-nvidia-open
 -#endif
-+# /* aurora-gravity: no ublue akmods; kernel-16k comes from the Gravity COPR (02-install-gravity-kernel.sh) */
++# /* aurora-gravity: no ublue akmods; kernel-aurora comes from Aurora Silicon (02-install-aurora-kernel.sh) */
  
  FROM scratch AS ctx
  COPY /build_scripts /build_scripts
@@ -41,7 +41,7 @@ index 5441968a..91f5be87 100644
 -
 -# /* aurora-nvidia-open */
 -#if defined(NVIDIA)
-+# /* aurora-gravity: Apple Silicon (aarch64, 16K pages) */
++# /* aurora-gravity: Apple Silicon (aarch64, 16K pages), Aurora Silicon kernel and boot chain */
  RUN --mount=type=tmpfs,dst=/boot \
      --mount=type=tmpfs,dst=/var \
      --mount=type=bind,from=ctx,source=/,target=/ctx \
@@ -54,11 +54,11 @@ index 5441968a..91f5be87 100644
      /ctx/build_scripts/shared/build-prep.sh && \
      /ctx/build_scripts/base/01-packages.sh && \
 -    /ctx/build_scripts/base/02-install-common-kernel-akmods.sh && \
-+    /ctx/build_scripts/base/02-install-gravity-kernel.sh && \
++    /ctx/build_scripts/base/02-install-aurora-kernel.sh && \
      /ctx/build_scripts/base/03-fetch.sh && \
 -    /ctx/build_scripts/base/04-nvidia.sh
 -#endif
-+    /ctx/build_scripts/base/05-gravity-platform.sh
++    /ctx/build_scripts/base/05-aurora-platform.sh
  
  # /* Everything that can be done offline after things are in place should be done here */
  # /* dracut freaks out if /var is a different filesystem */
