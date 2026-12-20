@@ -14,7 +14,9 @@ Before=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/libexec/aurora-gravity-m1n1-sync
+# "-": a failed boot-time run must not mark the unit failed, or ExecStop (the sync
+# after finalize-staged, which matters most) would not run at shutdown.
+ExecStart=-/usr/libexec/aurora-gravity-m1n1-sync
 ExecStop=/usr/libexec/aurora-gravity-m1n1-sync
 
 [Install]

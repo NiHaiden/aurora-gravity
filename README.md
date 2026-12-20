@@ -100,6 +100,9 @@ Which file it writes depends on the Mac:
 - **M1 to M3**: `m1n1/boot.bin`, with every DTB, as the existing Stage 1 loads it.
 
 A rollback to a deployment without aura (a Gravity-based image) leaves the ESP alone.
+On M1 to M3 that means the Gravity kernel then boots through aura's Stage 2 and
+Aurora's DTBs. On M4 and later, `boot.bin` still holds Gravity's Stage 2 until aura's
+Stage 1 is enrolled. A deployment still marked staged (not finalized) is never used.
 
 ## Moving an M4 Mac from Gravity's boot chain to aura
 

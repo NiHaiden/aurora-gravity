@@ -45,22 +45,19 @@ if [[ -n $(read_chosen aura,stage1-version) ]]; then
 fi
 
 WORK=$(mktemp -d)
-ESP=""
+ESP=$(mktemp -d -p /run aurora-gravity-esp.XXXXXX)
 MOUNTED=0
 cleanup() {
-    [[ ${MOUNTED} -eq 1 ]] && umount "${ESP}"
+    if [[ ${MOUNTED} -eq 1 ]]; then
+        umount "${ESP}" || echo "aurora-gravity-prepare-stage1: could not unmount ${ESP}" >&2
+    fi
+    rmdir "${ESP}" 2>/dev/null || true
     rm -rf "${WORK}"
 }
 trap cleanup EXIT
 
-if [[ "$(findmnt -nro SOURCE /boot/efi 2>/dev/null | xargs -r blkid -s PARTUUID -o value 2>/dev/null)" == "${PARTUUID}" ]]; then
-    ESP=/boot/efi
-else
-    ESP=/run/aurora-gravity-esp
-    mkdir -p "${ESP}"
-    mount -t vfat -o umask=0077 "PARTUUID=${PARTUUID}" "${ESP}"
-    MOUNTED=1
-fi
+mount -t vfat -o umask=0077 "PARTUUID=${PARTUUID}" "${ESP}"
+MOUNTED=1
 
 [[ -s ${ESP}/${STAGE2_PATH} ]] ||
     die "${STAGE2_PATH} is not on the ESP yet. Run: sudo systemctl restart aurora-gravity-m1n1-sync.service"
@@ -72,12 +69,21 @@ python3 -I "${AURA}/tools/macho_boot_object.py" --execute-window "${WORK}/stage1
 
 SIZE=$(stat -c %s "${WORK}/aura-stage1.macho")
 FREE=$(( $(stat -f -c '%a * %S' "${ESP}") ))
+# A previous run's copy is replaced, so its space counts as free
+if [[ -f ${ESP}/${OUT_DIR}/aura-stage1.macho ]]; then
+    FREE=$(( FREE + $(stat -c %s "${ESP}/${OUT_DIR}/aura-stage1.macho") ))
+fi
 (( FREE > SIZE + 8 * 1024 * 1024 )) || die "the ESP has $((FREE >> 20)) MiB free; the padded Stage 1 needs $((SIZE >> 20)) MiB"
 
 mkdir -p "${ESP}/${OUT_DIR}"
 cp "${WORK}/aura-stage1.macho" "${ESP}/${OUT_DIR}/aura-stage1.macho"
 cp "${AURA}/tools/enroll-stage1.sh" "${ESP}/${OUT_DIR}/enroll-stage1.sh"
-MD5=$(md5sum "${ESP}/${OUT_DIR}/aura-stage1.macho" | cut -d' ' -f1)
+sync
+MD5=$(md5sum "${WORK}/aura-stage1.macho" | cut -d' ' -f1)
+# Read the copy back from the device, not the page cache
+echo 3 > /proc/sys/vm/drop_caches
+[[ "$(md5sum "${ESP}/${OUT_DIR}/aura-stage1.macho" | cut -d' ' -f1)" == "${MD5}" ]] ||
+    die "the copy on the ESP does not match the built Stage 1"
 AURA_VERSION=$(rpm -q --qf '%{VERSION}-%{RELEASE}' aura)
 
 cat > "${ESP}/${OUT_DIR}/README.txt" <<README
