@@ -22,72 +22,110 @@ IMAGE_INFO=/usr/share/ublue-os/image-info.json
 test "$(jq -r '."image-vendor"' "${IMAGE_INFO}")" = "nihaiden"
 jq -r '."image-ref"' "${IMAGE_INFO}" | grep -q '^ostree-image-signed:docker://ghcr\.io/nihaiden/aurora-gravity\(-dx\)\?$'
 
-GRAVITY_PACKAGES=(
-  kernel-16k-core
-  mesa-dri-drivers
-  mesa-filesystem
-  mesa-vulkan-drivers
-  dracut-gravity
-  update-m1n1
-  gravity-bootloader
-  uboot-images-armv8
-  python3-gravity_firmware
-  gravity-fwupdate
+# Kernel, Mesa and boot chain must be Aurora Silicon's (vendor "Aurora Silicon")
+AURORA_PACKAGES=(
+  kernel-aurora-core
+  mesa-aurora-dri-drivers
+  mesa-aurora-filesystem
+  mesa-aurora-vulkan-drivers
+  aura
+  uboot-aurora
+  update-aura
+  aurora-vendor-firmware
+  aurora-firmware
+  aurora-firmware-refresh
 )
-if rpm -q uboot-tools > /dev/null 2>&1; then
-  GRAVITY_PACKAGES+=(uboot-tools)
-fi
-
-for package in "${GRAVITY_PACKAGES[@]}"; do
-  rpm -q --qf "%{RELEASE}" "${package}" | grep -q "gravity" || {
-    echo "${package} is not the Gravity build... Exiting"
+for package in "${AURORA_PACKAGES[@]}"; do
+  [[ "$(rpm -q --qf '%{VENDOR}' "${package}")" == "Aurora Silicon" ]] || {
+    echo "${package} is not the Aurora Silicon build... Exiting"
     exit 1
   }
 done
-
+# Everything else stays native: only pipewire is taken from Aurora's forks (see aurora.repo)
+NON_NATIVE=$(rpm -qa --qf '%{VENDOR}\t%{NAME}\n' | awk -F'\t' '$1 == "Aurora Silicon" {print $2}' \
+  | grep -vxE 'kernel-aurora.*|aurora-.*|mesa-aurora-.*|aura|uboot-aurora|update-aura|avd-fw|alsa-ucm-conf-aurora|bankstown|speakerguardd-v2.*|pipewire.*' || true)
+[[ -z "${NON_NATIVE}" ]] || {
+  echo "Unexpected Aurora Silicon packages: ${NON_NATIVE}... Exiting"
+  exit 1
+}
+if rpm -qa | grep -qE '^(kernel-16k|gravity-|dracut-gravity|update-m1n1-)'; then
+  echo "Gravity packages are still installed... Exiting"
+  exit 1
+fi
 if rpm -q kernel-core > /dev/null 2>&1; then
   echo "Stock Fedora kernel-core is installed... Exiting"
   exit 1
 fi
 
 mapfile -t KVERS < <(ls /usr/lib/modules)
-[[ ${#KVERS[@]} -eq 1 && ${KVERS[0]} =~ \+16k$ ]] || {
-  echo "Expected exactly one 16k kernel, got: ${KVERS[*]}"
+[[ ${#KVERS[@]} -eq 1 && ${KVERS[0]} =~ \.aurora\.aarch64$ ]] || {
+  echo "Expected exactly one Aurora kernel, got: ${KVERS[*]}"
   exit 1
 }
 KDIR="/usr/lib/modules/${KVERS[0]}"
 test -f "${KDIR}/vmlinuz"
 test -f "${KDIR}/initramfs.img"
+grep -qx 'CONFIG_ARM64_16K_PAGES=y' "${KDIR}/config"
 test -f "${KDIR}/dtb/apple/t8132-j713.dtb" # MacBook Air 13" M4
-test -f /usr/lib64/m1n1/m1n1.bin
-test -f /usr/share/uboot/apple_m1/u-boot-nodtb.bin
+
+# Stage 2 inputs, composed on the client by aurora-gravity-m1n1-sync (05-aurora-platform.sh)
+test -s /usr/lib/aurora-boot/aura.bin
+test -s /usr/lib/aurora-boot/u-boot-nodtb.bin
+test -f /usr/share/aura/monitor-free
+test -s /usr/share/aura/stage1/aura-raw.bin
 test -x /usr/libexec/aurora-gravity-m1n1-sync
-grep -q 'gzip -nc' /usr/bin/update-m1n1
+test -x /usr/bin/aurora-gravity-prepare-stage1
 systemctl is-enabled aurora-gravity-m1n1-sync.service | grep -q '^enabled$'
+# The legacy m1n1 path must stay gone, so an older image's sync service can't put aura in m1n1/boot.bin
+test ! -e /usr/lib64/m1n1/m1n1.bin
+# update-aura's package-mode Stage 2 handling stays off on ostree
+grep -qx 'AURA_UPDATE_DISABLED=1' /etc/sysconfig/update-aura
+for unit in aurora-stage2-commit.service aurora-stage2-guard.timer aurora-kernel-install-repair.service; do
+  ! systemctl -q is-enabled "${unit}" || {
+    echo "${unit} is enabled... Exiting"
+    exit 1
+  }
+done
+test ! -e /usr/lib/kernel/install.d/15-update-aura.install
+test ! -e /etc/profile.d/aurora-upgrade-offer.sh
 
-# Gravity's firmware tool must work with the system Python (see 05-gravity-platform.sh)
-python3 -c 'import gravity_firmware.update'
-gravity-fwextract --help > /dev/null
+# The sync script composes the same Stage 2 for this image's own kernel as update-aura would
+SYNC_TEST=$(mktemp -d)
+mkdir -p "${SYNC_TEST}/usr/lib/modules" "${SYNC_TEST}/usr/lib" "${SYNC_TEST}/usr/share/aura"
+ln -s "${KDIR}" "${SYNC_TEST}/usr/lib/modules/${KVERS[0]}"
+ln -s /usr/lib/aurora-boot "${SYNC_TEST}/usr/lib/aurora-boot"
+touch "${SYNC_TEST}/usr/share/aura/monitor-free"
+python3 -I - "${SYNC_TEST}" <<'PY'
+import sys
+from pathlib import Path
+ns = {}
+src = open("/usr/libexec/aurora-gravity-m1n1-sync").read().replace("if __name__ == '__main__':", "if False:")
+exec(compile(src, "sync", "exec"), ns)
+root = Path(sys.argv[1])
+kernel, ctxr = ns["compose"](root, "apple,j713", True)
+_, full = ns["compose"](root, "apple,j713", False)
+assert ctxr.startswith(Path("/usr/lib/aurora-boot/aura.bin").read_bytes())
+assert len(ctxr) <= 16 * 1024 * 1024, len(ctxr)
+assert len(full) > len(ctxr)
+print(f"Stage 2 for j713: {len(ctxr)} bytes (CTXR), {len(full)} bytes (all boards)")
+PY
+rm -rf "${SYNC_TEST}"
 
-# Gravity dracut modules (Apple platform drivers + vendor firmware loading) must be in the initramfs
+# Aurora's dracut modules (Apple drivers + vendor firmware loading) must be in the initramfs
 INITRD_LIST=$(lsinitrd "${KDIR}/initramfs.img")
-for needle in gravity-firmware kernel-modules-gravity load-gravity-firmware.sh gravity-scripts/functions.sh; do
+for needle in aurora-firmware kernel-modules-aurora load-aurora-firmware.sh aurora-vendor-firmware/functions.sh; do
   grep -q -- "${needle}" <<< "${INITRD_LIST}" || {
     echo "initramfs is missing ${needle}... Exiting"
     exit 1
   }
 done
+# ...and accept Gravity's ESP property until the Mac boots through aura (05-aurora-platform.sh)
+grep -q 'gravity,efi-system-partition' /usr/share/aurora-vendor-firmware/functions.sh
+grep -q 'gravity,efi-system-partition' /usr/lib/dracut/modules.d/99aurora-firmware/load-aurora-firmware.sh
 
 if [[ ${IMAGE_FLAVOR} == "dx" ]]; then
-  # native aarch64 VMs need UEFI firmware; out-of-tree module builds need headers
-  # matching the 16K kernel
-  rpm -q edk2-aarch64 kernel-16k-devel > /dev/null
-  KCORE="$(rpm -q --qf '%{VERSION}-%{RELEASE}' kernel-16k-core)"
-  KDEVEL="$(rpm -q --qf '%{VERSION}-%{RELEASE}' kernel-16k-devel)"
-  [[ ${KCORE} == "${KDEVEL}" ]] || {
-    echo "kernel-16k-devel ${KDEVEL} does not match kernel-16k-core ${KCORE}... Exiting"
-    exit 1
-  }
+  # native aarch64 VMs need UEFI firmware
+  rpm -q edk2-aarch64 > /dev/null
 fi
 
 echo "::endgroup::"

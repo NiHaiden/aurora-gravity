@@ -41,7 +41,7 @@ replace_line "${ROLLBACK_HELPER}" \
     'CHANNELS=(stable latest)'
 replace_line "${ROLLBACK_HELPER}" \
     '  echo -e "\nstable: The default selection (weekly builds) with gated CoreOS kernel\ntesting: Get a sneak peak into future Aurora builds and Fedora versions\n\nSee our docs: https://docs.getaurora.dev/guides/release-streams\n"' \
-    '  echo -e "\nstable: Weekly builds\nlatest: Daily builds with the newest Gravity kernel, Mesa and Fedora updates\n\nSee: https://github.com/NiHaiden/aurora-gravity/blob/gravity/README.md\n"'
+    '  echo -e "\nstable: Weekly builds\nlatest: Daily builds with the newest Aurora Silicon kernel, Mesa and Fedora updates\n\nSee: https://github.com/NiHaiden/aurora-gravity/blob/gravity/README.md\n"'
 bash -n "${ROLLBACK_HELPER}"
 
 echo "::endgroup::"

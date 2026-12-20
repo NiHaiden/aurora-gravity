@@ -1,2 +1,7 @@
-# aurora-gravity: keep m1n1 stage 2 (DTBs/U-Boot) in sync with the next-boot deployment
+# aurora-gravity: keep aura Stage 2 (DTBs/U-Boot) in sync with the next-boot deployment
 enable aurora-gravity-m1n1-sync.service
+# update-aura's package-mode Stage 2 trial/commit and kernel-install repair don't
+# apply to ostree (see 05-aurora-platform.sh); this file sorts before 90-aurora-stage2.preset
+disable aurora-stage2-commit.service
+disable aurora-stage2-guard.timer
+disable aurora-kernel-install-repair.service

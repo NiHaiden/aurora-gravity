@@ -1,0 +1,24 @@
+# aurora-gravity: Aurora Silicon's Fedora repository, limited to the Apple Silicon
+# kernel, Mesa and boot chain. Everything else comes from Fedora and upstream Aurora:
+# includepkgs keeps Aurora's other forks (kwin, NetworkManager, ffmpeg, ...) out.
+# pipewire is the one fork in the list, because the kernel requires aurora-audio,
+# whose speaker safety daemon needs Aurora's pipewire-libs (pipewire-speaker-graph).
+# Stays enabled at runtime so layered packages match the kernel and Mesa.
+# Key fingerprint: D6C9 7493 3C41 AACE 00AE  3C45 91B6 39B8 C6A7 7AC1
+# (https://github.com/aurora-silicon/fedora-aurora/blob/main/keys/fingerprint.txt)
+[aurora]
+name=Aurora Silicon for Fedora (kernel, Mesa, boot chain) - $basearch
+baseurl=https://aurorasilicon.org/fedora-aurora/$releasever/testing/$basearch
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+auto_import_local_keys=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-aurora
+skip_if_unavailable=False
+priority=1
+includepkgs=kernel-aurora,kernel-aurora-core,kernel-aurora-modules-extra,aurora-userpages,
+  mesa-aurora-*,
+  aura,uboot-aurora,update-aura,aurora-stub-tools,aurora-bless,aurora-nvram,
+  aurora-vendor-firmware,aurora-firmware,aurora-firmware-refresh,aurora-wifi-firmware,avd-fw,
+  aurora-audio,alsa-ucm-conf-aurora,bankstown,speakerguardd-v2,speakerguardd-v2-selinux,aurora-speaker-upgrade,
+  pipewire*

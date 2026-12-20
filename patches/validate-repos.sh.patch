@@ -1,13 +1,14 @@
 diff --git a/build_scripts/shared/validate-repos.sh b/build_scripts/shared/validate-repos.sh
-index 5ca9dbda..e2c21ccf 100755
+index 5ca9dbd..2592bfc 100755
 --- a/build_scripts/shared/validate-repos.sh
 +++ b/build_scripts/shared/validate-repos.sh
-@@ -5,6 +5,8 @@ set -eou pipefail
+@@ -5,6 +5,9 @@ set -eou pipefail
  ALLOWED_REPOS=(
    fedora
    updates{-archive,}
-+  # aurora-gravity: stays enabled so layered packages match the Gravity kernel/Mesa
-+  gravity
++  # aurora-gravity: Aurora Silicon kernel, Mesa and boot chain (includepkgs-limited),
++  # stays enabled so layered packages match them
++  aurora
  )
  
  BETA_REPOS=(updates-testing)

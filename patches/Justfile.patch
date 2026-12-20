@@ -1,14 +1,13 @@
 diff --git a/Justfile b/Justfile
-index 1c3027a1..921212d0 100644
+index ed10026..72c9205 100644
 --- a/Justfile
 +++ b/Justfile
-@@ -12,10 +12,15 @@ stable_version := "45"
+@@ -12,10 +12,14 @@ stable_version := "45"
  latest_version := "45"
  testing_version := "45"
  testing_kde_nightly_version := "45"
-+# aurora-gravity: Fedora release of the Gravity COPR chroot (gravity.repo). Gravity has
-+# no fedora-45 chroot yet, so the F45 image uses its fc44 kernel, Mesa and platform packages.
-+gravity_fedora_version := "44"
++# aurora-gravity: Aurora Silicon's Fedora repository (kernel, Mesa, boot chain; aurora.repo)
++aurora_repo := "https://aurorasilicon.org/fedora-aurora"
  
  images := '(
      [aurora]=aurora
@@ -18,7 +17,7 @@ index 1c3027a1..921212d0 100644
  )'
  
  flavors := '(
-@@ -30,8 +35,8 @@ tags := '(
+@@ -30,8 +34,8 @@ tags := '(
      [testing-kde-nightly]=testing-kde-nightly
  )'
  
@@ -29,17 +28,38 @@ index 1c3027a1..921212d0 100644
  default_flavor := "main"
  
  # Build Containers
-@@ -183,21 +188,16 @@ build $image=default_image $tag=default_tag $flavor=default_flavor $rechunk="fal
+@@ -183,21 +187,37 @@ build $image=default_image $tag=default_tag $flavor=default_flavor $rechunk="fal
      fi
  
      if [[ -z "${kernel_pin:-}" ]]; then
 -        kernel_release=$(skopeo inspect --no-tags --retry-times 3 docker://ghcr.io/ublue-os/akmods:"${akmods_flavor}"-"${fedora_version}" | jq -r '.Labels["ostree.linux"]')
-+        # aurora-gravity: the kernel is kernel-16k from the Gravity COPR (02-install-gravity-kernel.sh);
-+        # here we only resolve its release for the ostree.linux label.
-+        gravity_kernel_evr=$(curl -fsSL --retry 3 \
-+          "https://copr.fedorainfracloud.org/api_3/package?ownername=adevwithanidea&projectname=gravity&packagename=kernel&with_latest_succeeded_build=true" \
-+          | jq -r '.builds.latest_succeeded.source_package.version')
-+        kernel_release="${gravity_kernel_evr}.fc{{ gravity_fedora_version }}.aarch64+16k"
++        # aurora-gravity: the kernel is kernel-aurora from Aurora Silicon's repository. Resolve
++        # its newest release here, for the ostree.linux label and the KERNEL build arg, which
++        # 02-install-aurora-kernel.sh installs exactly, so both always agree.
++        kernel_release=$(python3 - "{{ aurora_repo }}/${fedora_version}/testing/aarch64" <<'EOF'
++    import re, subprocess, sys, urllib.request, xml.etree.ElementTree as ET
++    base = sys.argv[1]
++    def get(url):
++        for attempt in range(3):
++            try:
++                with urllib.request.urlopen(url, timeout=60) as r:
++                    return r.read()
++            except OSError:
++                if attempt == 2:
++                    raise
++    repomd = get(f"{base}/repodata/repomd.xml").decode()
++    href = re.search(r'href="(repodata/[^"]*-primary\.xml\.zst)"', repomd).group(1)
++    primary = subprocess.run(["zstd", "-dc"], input=get(f"{base}/{href}"), capture_output=True, check=True).stdout
++    ns = {"c": "http://linux.duke.edu/metadata/common"}
++    key = lambda s: [(0, int(x)) if x.isdigit() else (1, x) for x in re.findall(r"\d+|[a-zA-Z]+", s)]
++    builds = [(p.find("c:version", ns).get("ver"), p.find("c:version", ns).get("rel"))
++              for p in ET.fromstring(primary).findall("c:package", ns)
++              if p.find("c:name", ns).text == "kernel-aurora-core" and p.find("c:arch", ns).text == "aarch64"]
++    ver, rel = max(builds, key=lambda b: (key(b[0]), key(b[1])))
++    print(f"{ver}-{rel}.aarch64")
++    EOF
++        )
++        [[ "${kernel_release}" =~ ^[0-9][0-9A-Za-z._-]*\.aurora\.aarch64$ ]]
      else
          kernel_release="${kernel_pin}"
      fi
@@ -57,7 +77,7 @@ index 1c3027a1..921212d0 100644
      {{ retry_function }}
  
      retry 5 60 cosign verify \
-@@ -220,7 +220,12 @@ build $image=default_image $tag=default_tag $flavor=default_flavor $rechunk="fal
+@@ -220,7 +240,12 @@ build $image=default_image $tag=default_tag $flavor=default_flavor $rechunk="fal
      # transient network issues
      if [[ "${retry_pull}" == "true" ]]; then
        for fetch_image in "${ALL_IMAGES[@]}"; do
@@ -71,26 +91,26 @@ index 1c3027a1..921212d0 100644
        done
      fi
  
-@@ -263,14 +268,14 @@ build $image=default_image $tag=default_tag $flavor=default_flavor $rechunk="fal
+@@ -263,14 +288,14 @@ build $image=default_image $tag=default_tag $flavor=default_flavor $rechunk="fal
      LABELS=()
      LABELS+=("--label" "containers.bootc=1")
      LABELS+=("--label" "io.artifacthub.package.deprecated=false")
 -    LABELS+=("--label" "io.artifacthub.package.keywords=bootc,fedora,aurora,ublue,universal-blue,kde,linux")
-+    LABELS+=("--label" "io.artifacthub.package.keywords=bootc,fedora,aurora,ublue,universal-blue,kde,linux,apple-silicon,gravity")
++    LABELS+=("--label" "io.artifacthub.package.keywords=bootc,fedora,aurora,ublue,universal-blue,kde,linux,apple-silicon,aurora-silicon")
      LABELS+=("--label" "io.artifacthub.package.logo-url=https://avatars.githubusercontent.com/u/120078124?s=200&v=4")
      LABELS+=("--label" "io.artifacthub.package.maintainers=[{\"name\": \"NiHaiden\", \"email\": \"me@nhaiden.io\"}]")
 -    LABELS+=("--label" "io.artifacthub.package.readme-url=https://raw.githubusercontent.com/ublue-os/aurora/refs/heads/main/README.md")
 +    LABELS+=("--label" "io.artifacthub.package.readme-url=https://raw.githubusercontent.com/NiHaiden/aurora-gravity/refs/heads/gravity/README.md")
      LABELS+=("--label" "org.opencontainers.image.created=$(date --date="@{{ build_timestamp }}" -u +%Y\-%m\-%d\T%H\:%M\:%S\Z)")
 -    LABELS+=("--label" "org.opencontainers.image.description=The ultimate productivity workstation")
-+    LABELS+=("--label" "org.opencontainers.image.description=Aurora for Apple Silicon, built on the Gravity Linux kernel")
++    LABELS+=("--label" "org.opencontainers.image.description=Aurora for Apple Silicon, with the Aurora Silicon kernel, Mesa and boot chain")
      LABELS+=("--label" "org.opencontainers.image.documentation=https://docs.getaurora.dev")
 -    LABELS+=("--label" "org.opencontainers.image.source=https://raw.githubusercontent.com/ublue-os/aurora/refs/heads/main/Containerfile.in")
 +    LABELS+=("--label" "org.opencontainers.image.source=https://github.com/NiHaiden/aurora-gravity")
      LABELS+=("--label" "org.opencontainers.image.title=${image_name}")
      LABELS+=("--label" "org.opencontainers.image.url=https://getaurora.dev")
      LABELS+=("--label" "org.opencontainers.image.vendor={{ repo_organization }}")
-@@ -745,9 +750,9 @@ setup-cache $image=default_image $tag=default_tag $flavor=default_flavor $ghcr="
+@@ -740,9 +765,9 @@ setup-cache $image=default_image $tag=default_tag $flavor=default_flavor $ghcr="
      fedora_version=$({{ just }} fedora_version --image "${image}" --tag "${tag}" --flavor "${flavor}")
  
      # compromise between most shared packages

@@ -1,0 +1,108 @@
+#!/usr/bin/bash
+# Put a ready-to-enrol aura Stage 1 on the ESP, for M4-generation and later Macs
+# that still boot through another Stage 1 (Gravity's m1n1).
+#
+# On these Macs aura's Stage 2 starts an OS only from aura's padded Mach-O
+# Stage 1, and only macOS Recovery (1TR) can enrol one. This builds it from the
+# aura package's own tools (fill_stage1_config.py, macho_boot_object.py
+# --execute-window), pointed at this ESP and m1n1/boot-ctxr.bin, and copies it
+# with aura's enroll-stage1.sh to ESP:/aurora-gravity/. Nothing is enrolled here.
+set -euo pipefail
+
+AURA=/usr/share/aura
+STAGE2_PATH=m1n1/boot-ctxr.bin
+OUT_DIR=aurora-gravity
+
+die() { echo "aurora-gravity-prepare-stage1: $*" >&2; exit 1; }
+
+[[ ${EUID} -eq 0 ]] || die "run as root: sudo $0"
+
+read_chosen() {
+    local f="/proc/device-tree/chosen/$1"
+    [[ -r ${f} ]] && tr -d '\0' < "${f}" | tr -d '[:space:]'
+}
+
+PARTUUID=""
+for prop in aurora,efi-system-partition asahi,efi-system-partition gravity,efi-system-partition; do
+    PARTUUID=$(read_chosen "${prop}" | tr '[:upper:]' '[:lower:]' || true)
+    [[ ${PARTUUID} =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] && break
+    PARTUUID=""
+done
+[[ -n ${PARTUUID} ]] || die "no ESP in /chosen: this Mac did not boot through m1n1 or aura"
+
+mapfile -t COMPAT < <(tr '\0' '\n' < /proc/device-tree/compatible)
+CTXR=0
+for c in "${COMPAT[@]}"; do
+    case "${c}" in
+        apple,t81[3-9a-f]?|apple,t8[2-9a-f]??|apple,t60[4-9a-f]?|apple,t6[1-9a-f]??) CTXR=1 ;;
+    esac
+done
+[[ ${CTXR} -eq 1 ]] || die "${COMPAT[0]} is an M1 to M3 Mac: aura's Stage 2 boots from the existing Stage 1, nothing to enrol"
+
+if [[ -n $(read_chosen aura,stage1-version) ]]; then
+    echo "This Mac already boots through aura's Stage 1 ($(read_chosen aura,stage1-version)). Nothing to do."
+    exit 0
+fi
+
+WORK=$(mktemp -d)
+ESP=""
+MOUNTED=0
+cleanup() {
+    [[ ${MOUNTED} -eq 1 ]] && umount "${ESP}"
+    rm -rf "${WORK}"
+}
+trap cleanup EXIT
+
+if [[ "$(findmnt -nro SOURCE /boot/efi 2>/dev/null | xargs -r blkid -s PARTUUID -o value 2>/dev/null)" == "${PARTUUID}" ]]; then
+    ESP=/boot/efi
+else
+    ESP=/run/aurora-gravity-esp
+    mkdir -p "${ESP}"
+    mount -t vfat -o umask=0077 "PARTUUID=${PARTUUID}" "${ESP}"
+    MOUNTED=1
+fi
+
+[[ -s ${ESP}/${STAGE2_PATH} ]] ||
+    die "${STAGE2_PATH} is not on the ESP yet. Run: sudo systemctl restart aurora-gravity-m1n1-sync.service"
+
+python3 -I "${AURA}/tools/fill_stage1_config.py" \
+    --input "${AURA}/stage1/aura-raw.bin" --output "${WORK}/stage1.bin" \
+    --esp-partuuid "${PARTUUID}" --stage2-path "${STAGE2_PATH}"
+python3 -I "${AURA}/tools/macho_boot_object.py" --execute-window "${WORK}/stage1.bin" "${WORK}/aura-stage1.macho"
+
+SIZE=$(stat -c %s "${WORK}/aura-stage1.macho")
+FREE=$(( $(stat -f -c '%a * %S' "${ESP}") ))
+(( FREE > SIZE + 8 * 1024 * 1024 )) || die "the ESP has $((FREE >> 20)) MiB free; the padded Stage 1 needs $((SIZE >> 20)) MiB"
+
+mkdir -p "${ESP}/${OUT_DIR}"
+cp "${WORK}/aura-stage1.macho" "${ESP}/${OUT_DIR}/aura-stage1.macho"
+cp "${AURA}/tools/enroll-stage1.sh" "${ESP}/${OUT_DIR}/enroll-stage1.sh"
+MD5=$(md5sum "${ESP}/${OUT_DIR}/aura-stage1.macho" | cut -d' ' -f1)
+AURA_VERSION=$(rpm -q --qf '%{VERSION}-%{RELEASE}' aura)
+
+cat > "${ESP}/${OUT_DIR}/README.txt" <<README
+aura Stage 1 for this Mac (aura ${AURA_VERSION}), prepared by aurora-gravity-prepare-stage1.
+It loads ${STAGE2_PATH} from the ESP with PARTUUID ${PARTUUID}.
+
+aura-stage1.macho  MD5 ${MD5}  (padded Mach-O: enrol with --compress)
+
+In macOS Recovery (hold the power button until "Loading startup options",
+choose Options), open Utilities > Terminal:
+
+  diskutil list                       # find this ESP (the EFI partition of the Linux install)
+  diskutil mount diskXsY
+  cd /Volumes/EFI*/${OUT_DIR}         # the mount point diskutil printed
+  diskutil info "/Volumes/<Linux stub>" | grep "Volume Group"
+  bputil -nc -v <that volume group UUID>        # Kernel CTRR off, once per volume group
+  bash enroll-stage1.sh --check --compress --no-rollback "<Linux stub>" aura-stage1.macho ${MD5}
+  bash enroll-stage1.sh --compress --no-rollback "<Linux stub>" aura-stage1.macho ${MD5}
+
+"<Linux stub>" is the macOS volume of the Linux installation, as listed under
+/Volumes and in Startup Disk. There is no rollback image: to go back to Gravity's
+Stage 1, re-run Gravity's installer for this volume. m1n1/boot.bin, which
+Gravity's Stage 1 loads, is left unchanged.
+README
+sync
+
+echo "Prepared ${ESP}/${OUT_DIR}/ (aura ${AURA_VERSION}, MD5 ${MD5})."
+echo "Next: reboot into macOS Recovery and follow ${OUT_DIR}/README.txt on the ESP."

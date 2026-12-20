@@ -1,12 +1,12 @@
 diff --git a/build_scripts/base/01-packages.sh b/build_scripts/base/01-packages.sh
-index d9d75306..dd50844b 100755
+index c202e15..32cf83f 100755
 --- a/build_scripts/base/01-packages.sh
 +++ b/build_scripts/base/01-packages.sh
-@@ -22,18 +22,28 @@ dnf versionlock add "${VERSIONLOCK[@]}"
+@@ -20,18 +20,28 @@ dnf versionlock add "${VERSIONLOCK[@]}"
  PLASMA_VERS=$(rpm -q --qf "%{VERSION}" plasma-desktop)
  COPR_PREFIX="copr:copr.fedorainfracloud.org"
  
-+# aurora-gravity: Mesa must come from the Gravity COPR (Apple AGX driver), never
++# aurora-gravity: Mesa must come from Aurora Silicon (Apple AGX driver), never
 +# from negativo17. Only take the codec-related overrides from negativo.
  OVERRIDES=(
 -  intel-gmmlib
@@ -22,21 +22,21 @@ index d9d75306..dd50844b 100755
 +dnf5 distro-sync --skip-unavailable --allowerasing -y --repo='fedora-multimedia' --from-vendor='negativo17.org' "${OVERRIDES[@]}"
  dnf5 versionlock add "${OVERRIDES[@]}"
  
-+# aurora-gravity: swap Fedora's Mesa for Gravity's (the gravity repo has priority=10,
-+# so it wins) and lock it so later transactions can't revert it.
-+mapfile -t MESA_PKGS < <(rpm -qa --qf '%{NAME}\n' 'mesa-*')
-+dnf5 distro-sync -y --allowerasing "${MESA_PKGS[@]}"
-+dnf5 -y install --skip-unavailable mesa-dri-drivers mesa-vulkan-drivers mesa-libOpenCL
-+if rpm -qa --qf '%{RELEASE}\n' mesa-dri-drivers | grep -qv gravity; then
-+  echo "mesa-dri-drivers is not the Gravity build"
++# aurora-gravity: swap Fedora's Mesa for Aurora Silicon's. The mesa-aurora-*
++# packages obsolete and provide Fedora's mesa-* names, so nothing can bring
++# those back; lock them so later transactions can't revert them either.
++dnf5 -y install --allowerasing --from-repo=aurora \
++  mesa-aurora-{filesystem,dri-drivers,vulkan-drivers,va-drivers,libOpenCL}
++if rpm -q --qf '%{NAME}\n' --whatprovides mesa-dri-drivers | grep -qvx mesa-aurora-dri-drivers; then
++  echo "mesa-dri-drivers is not provided by Aurora Silicon's Mesa"
 +  exit 1
 +fi
-+dnf5 versionlock add 'mesa-*'
++dnf5 versionlock add 'mesa-aurora-*'
 +
  FEDORA_PACKAGES=(
    adcli
    alsa-firmware
-@@ -64,9 +74,7 @@ FEDORA_PACKAGES=(
+@@ -63,9 +73,7 @@ FEDORA_PACKAGES=(
    htop
    icoutils
    ifuse
@@ -46,7 +46,7 @@ index d9d75306..dd50844b 100755
    iwd
    just
    krb5-workstation
-@@ -127,6 +135,8 @@ KDE_GEAR_PACKAGES=(
+@@ -129,6 +137,8 @@ KDE_GEAR_PACKAGES=(
  )
  
  FEDORA_PACKAGES_AMD64=(
